@@ -1,0 +1,6 @@
+{
+  "name": "생기부 문체 교정 시스템",
+  "description": "생기부 AI 문체 교정 및 기재 금지어 필터링 시스템",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
