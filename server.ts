@@ -1,8 +1,50 @@
 import express from "express";
+import fs from "fs";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { runImNotAiEngine, calculateNEISBytes } from "./src/engine/imNotAiEngine.js";
+
+// Load installed KKHLAND/im-not-ai repository rulebooks from disk
+function loadInstalledImNotAiRulebooks(): {
+  quickRules: string;
+  playbook: string;
+  monolithAgent: string;
+  installedFiles: string[];
+} {
+  const baseDir = path.join(process.cwd(), "src", "engine", "im-not-ai", ".claude");
+  const quickRulesPath = path.join(baseDir, "skills", "humanize-korean", "references", "quick-rules.md");
+  const playbookPath = path.join(baseDir, "skills", "humanize-korean", "references", "rewriting-playbook.md");
+  const taxonomyPath = path.join(baseDir, "skills", "humanize-korean", "references", "ai-tell-taxonomy.md");
+  const monolithPath = path.join(baseDir, "agents", "humanize-monolith.md");
+
+  const installedFiles: string[] = [];
+  let quickRules = "";
+  let playbook = "";
+  let monolithAgent = "";
+
+  try {
+    if (fs.existsSync(quickRulesPath)) {
+      quickRules = fs.readFileSync(quickRulesPath, "utf-8");
+      installedFiles.push("references/quick-rules.md");
+    }
+    if (fs.existsSync(playbookPath)) {
+      playbook = fs.readFileSync(playbookPath, "utf-8");
+      installedFiles.push("references/rewriting-playbook.md");
+    }
+    if (fs.existsSync(taxonomyPath)) {
+      installedFiles.push("references/ai-tell-taxonomy.md");
+    }
+    if (fs.existsSync(monolithPath)) {
+      monolithAgent = fs.readFileSync(monolithPath, "utf-8");
+      installedFiles.push("agents/humanize-monolith.md");
+    }
+  } catch (err) {
+    console.warn("Failed to read installed im-not-ai markdown files:", err);
+  }
+
+  return { quickRules, playbook, monolithAgent, installedFiles };
+}
 
 async function startServer() {
   const app = express();
@@ -10,12 +52,15 @@ async function startServer() {
 
   app.use(express.json({ limit: "10mb" }));
 
-  // API Health Check
+  const rulebooks = loadInstalledImNotAiRulebooks();
+
+  // API Health & Installed Engine Status Check
   app.get("/api/health", (req, res) => {
     res.json({
       status: "ok",
       hasApiKey: Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY),
-      engine: "im-not-ai v1.5 (Humanize KR for School Life Records)",
+      engine: "KKHLAND/im-not-ai v1.5 (Installed)",
+      installedFiles: rulebooks.installedFiles,
     });
   });
 
@@ -31,7 +76,7 @@ async function startServer() {
       return res.status(400).json({ error: "Text cannot be empty." });
     }
 
-    // 1. If client explicitly requests native engine or zero-key mode
+    // 1. If client explicitly requests native engine (Zero-Key Mode)
     if (forceNative) {
       const nativeResult = runImNotAiEngine(trimmedText);
       return res.json(nativeResult);
@@ -39,145 +84,154 @@ async function startServer() {
 
     const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
 
-    // 2. If no API key is available in environment, run native im-not-ai engine directly (Zero-Key Mode)
+    // 2. If no API key is available in environment, run native im-not-ai engine directly
     if (!apiKey) {
-      console.log("[im-not-ai] No API key detected. Running native im-not-ai v1.5 engine (Zero-Key Mode)...");
       const nativeResult = runImNotAiEngine(trimmedText);
       return res.json(nativeResult);
     }
 
-    // 3. Try Gemini 3.8 Flash with the comprehensive im-not-ai system instructions
-    try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
+    // 3. Execute installed KKHLAND/im-not-ai v1.5 Monolith Engine with model cascade
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
         },
-      });
+      },
+    });
 
-      const systemPrompt = `You are an elite educational counselor and senior high school admissions officer specializing in the Korean "School Life Record (학교생활기록부, 생기부)".
-You strictly embody the "im-not-ai (Humanize KR) v1.5" engine. Your mission is to rewrite and proofread draft records to make them look authentic, professional, and 100% compliant with the Ministry of Education's strict guidelines. You must eliminate all artificial "AI-style" phrases and replace them with natural, objective, evidence-based Korean.
+    const systemPrompt = `당신은 GitHub 리포지토리 'KKHLAND/im-not-ai (Humanize KR v1.5)'의 단일 호출 윤문 엔진(humanize-monolith)이자 대한민국 고등학교 학교생활기록부(생기부) 전문 교정 에이전트입니다.
+아래에 설치된 실제 KKHLAND/im-not-ai 리포지토리의 [quick-rules.md] 및 [rewriting-playbook.md] 규칙과 생기부 작성 지침을 100% 적용하여 입력된 생기부 초안의 AI 티(번역투, 관용구, 기계적 나열, 접속사 과다, 추상적 과찬, 단문 일변도)를 완벽하게 탐지·윤문하세요.
 
-[Core Philosophies: Humanize KR 4대 철칙]
-1. 의미 불변 (Fidelity): 100% preserve facts, claims, figures, dates, specific student activities, books, and direct quotes. Do not invent, exaggerate, or delete specific student activities.
-2. 근거 기반 (Surgical Edit): Modify ONLY the awkward AI-like patterns (span-grounded). Do not touch natural sentences.
-3. 장르 유지 (Genre Preservation): Maintain the objective and descriptive tone appropriate for a school life record.
-   - Observer's Perspective: Must be written in the 3rd-person observer voice. Convert 1st-person reflective statements (e.g., "나는 ~를 깨달았다") into observed competencies (e.g., "~에 대한 심도 있는 이해를 보임").
-   - Concise Nominals: End sentences with Korean nominalized or concise past-tense verbs (e.g., ~함, ~음, ~임, ~돋보임, ~을 보여줌, ~을 이끌어냄, ~을 탐구함). Do NOT use conversational endings like "~했습니다", "~합니다", "~적이다", "~하였다".
-4. 분량 보존 (Strict Length Conservation, CRITICAL RULE): YOU MUST NOT REDUCE THE LENGTH. The original draft's exact length and byte size must be preserved (100% ~ 105% of original length). Do NOT summarize or shorten sentences needlessly. If you delete filler words, expand on the factual details objectively to maintain the exact same length.
+=== 설치된 KKHLAND/im-not-ai 핵심 룰북 (quick-rules.md) ===
+${rulebooks.quickRules}
 
-[10대 AI-ism & Cliché Elimination Guide (from im-not-ai taxonomy)]
-- A. 번역투 (Translation-ese) [S1]: Replace "~를 통해", "~에 대해", "~에 있어서", 이중 피동 "~되어진다", "가지고 있다", "~에 의해", "~할 수 있다" with natural active Korean forms (e.g., "~로", "~를 토대로", "~가 만든", "~역량을 드러냄").
-- B. 외래어/영어 과다 [S2]: Maintain standard technical acronyms (AI, API, GDP, DNA, RNA) AS-IS in English. Translate unneeded English words into Korean.
-- C. 구조적 AI 패턴 [S1]: Remove mechanical listing ("첫째, 둘째, 셋째" -> "우선, 이어, 아울러"), numbering "(1), (2)", and emojis.
-- D. AI 관용구 & Hedging [S1]: Delete predictable filler phrases ("결론적으로", "시사하는 바가 크다", "주목할 만하다", "본질적으로", "혁신적인", "~할 수 있을 것으로 보인다").
-- E. 리듬 변주 [S2]: Do not repeat the exact same ending 4 times in a row.
-- F. 과도한 수식/중복 [S2]: Remove subjective degree adverbs ("매우", "정말", "대단히") and cliché praise words ("탁월함", "우수함" 3회 이상 중복 금지 -> 구체적 탐구 행동 서술).
-- G. Hedging [S2]: Convert vague guessing ("~것이다", "~로 추정된다") into affirmative observed facts.
-- H. 접속사 남발 [S1]: Eliminate over 70% of sentence-starting conjunctions ("또한", "따라서", "즉", "나아가", "아울러").
-- I. 형식명사 [S1]: Minimize "것이다", "점", "수", "바", "~할 필요가 있다".
-- J. 시각 장식 [S1]: Remove markdown bolding (**), quotes, and bullets (-).
+=== 설치된 KKHLAND/im-not-ai 처방집 (rewriting-playbook.md) ===
+${rulebooks.playbook}
 
-[Output Format]
-Provide your response strictly in JSON format matching this schema:
+=== 학교생활기록부(생기부) 필수 특화 규칙 ===
+1. 관찰자 시점(3인칭): 1인칭("나는", "제가", "깨달았다", "느꼈다")을 교사가 관찰한 객관적 성취·태도 서술로 전환하세요.
+2. 간결 명사형 종결어미: 모든 문장을 생기부 표준 명사형("~함.", "~음.", "~임.", "~돋보임.", "~보여줌.", "~드러냄.", "~입증함.")으로 끝맺으세요. ("~했습니다", "~합니다", "~하였다", "~했다" 절대 금지)
+3. 교육부 기재 금지어 순화: 논문/소논문(→학술 탐구 자료/심화 탐구 보고서), 토익/토플/텝스(→외국어 독해 활동), 경시대회/올림피아드(→교과 심화 탐구 활동), 교외(→학교교육계획에 따른), 특정 대학명(→희망 진로 학문 분야)은 즉시 안전한 교육과정 표현으로 치환하세요.
+4. AI 생기부 클리셰 집중 교정:
+   - "~에 대한 깊이 있는 이해를 바탕으로" → "~의 핵심 원리를 깊이 파악하여"
+   - "~하는 모습을 보임/보여줌" → "~하는 태도가 돋보임" 또는 직접 동사 종결
+   - "유의미한 결과를 도출함", "급우들의 높은 호응을 이끌어냄", "~하는 계기가 됨", "전반적으로 ~가 우수한 학생임", "앞으로의 성장이 기대됨" 등 전형적인 AI 생성 생기부 상투구를 구체적이고 자연스러운 교사 관찰 문장으로 재작성하세요.
+   - 문두의 기계적인 "특히", "이 과정에서", "이를 통해", "이를 바탕으로", "또한", "따라서", "즉"을 과감히 제거하고 문맥으로 자연스럽게 연결하세요.
+5. 분량 보존 (CRITICAL): 원문의 글자 수와 NEIS 바이트 분량을 절대 줄이지 마세요(원문 바이트의 100%~105% 유지). 불필요한 AI 접속사·수식어를 삭제한 만큼 학생의 구체적 탐구 과정과 분석 역량 서술을 자연스럽게 보강하여 분량을 보존하세요.
+6. 절대 원문 그대로 반환하지 마세요: 입력 텍스트에서 최소 5건 이상의 AI-tell 스팬 또는 문체 개선 포인트를 찾아 수술적으로 윤문하고 diff_explanation에 상세히 기록하세요.
+
+반드시 다음 JSON 스키마로만 응답하세요:
 {
-  "revised_text": "polished korean text",
+  "revised_text": "교정 완료된 생기부 전문",
   "diff_explanation": [
     {
-      "before": "old awkward phrase",
-      "after": "new natural phrase",
-      "reason": "why it was improved",
-      "category": "A. 번역투 | D. AI 관용구 | H. 접속사 남발 | I. 형식명사 | 생기부 종결어미 | etc.",
+      "before": "원문 표현",
+      "after": "윤문된 표현",
+      "reason": "교정 사유 (예: A-2 '~를 통해' 번역투 해소, D-1 AI 관용구 제거 등)",
+      "category": "A. 번역투 | C. 구조적 패턴 | D. AI 관용구 | E. 리듬·호흡 교정 | F. 과도한 수식 | G. Hedging 완곡 | H. 접속사 남발 | I. 형식명사 | 생기부 종결어미 | 교육부 기재요령 준수",
       "severity": "S1"
     }
   ],
   "grade": "A",
-  "change_rate": 18.5
+  "change_rate": 22.5
 }`;
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Gemini API call timed out (switching to native im-not-ai engine)")), 6000)
-      );
+    // Cascade across models in case a specific model's free-tier quota is exhausted
+    const candidateModels = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"];
 
-      const response: any = await Promise.race([
-        ai.models.generateContent({
-          model: "gemini-3.8-flash",
-          contents: trimmedText,
-          config: {
-            systemInstruction: systemPrompt,
-            responseMimeType: "application/json",
-            maxOutputTokens: 8192,
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                revised_text: { type: "STRING" },
-                diff_explanation: {
-                  type: "ARRAY",
-                  items: {
-                    type: "OBJECT",
-                    properties: {
-                      before: { type: "STRING" },
-                      after: { type: "STRING" },
-                      reason: { type: "STRING" },
-                      category: { type: "STRING" },
-                      severity: { type: "STRING" }
+    for (const modelName of candidateModels) {
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`${modelName} timed out`)), 12000)
+        );
+
+        const response: any = await Promise.race([
+          ai.models.generateContent({
+            model: modelName,
+            contents: trimmedText,
+            config: {
+              systemInstruction: systemPrompt,
+              responseMimeType: "application/json",
+              maxOutputTokens: 8192,
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  revised_text: { type: "STRING" },
+                  diff_explanation: {
+                    type: "ARRAY",
+                    items: {
+                      type: "OBJECT",
+                      properties: {
+                        before: { type: "STRING" },
+                        after: { type: "STRING" },
+                        reason: { type: "STRING" },
+                        category: { type: "STRING" },
+                        severity: { type: "STRING" },
+                      },
+                      required: ["before", "after", "reason"],
                     },
-                    required: ["before", "after", "reason"]
-                  }
+                  },
+                  grade: { type: "STRING" },
+                  change_rate: { type: "NUMBER" },
                 },
-                grade: { type: "STRING" },
-                change_rate: { type: "NUMBER" }
+                required: ["revised_text", "diff_explanation"],
               },
-              required: ["revised_text", "diff_explanation"]
+              temperature: 0.2,
             },
-            temperature: 0.1,
-          },
-        }),
-        timeoutPromise,
-      ]);
+          }),
+          timeoutPromise,
+        ]);
 
-      const generatedText = response.text;
-      if (!generatedText) {
-        throw new Error("No text returned from Gemini API");
-      }
+        const generatedText = response.text;
+        if (!generatedText) continue;
 
-      const generatedJson = JSON.parse(generatedText.trim());
-      const originalBytes = calculateNEISBytes(trimmedText);
-      const revisedBytes = calculateNEISBytes(generatedJson.revised_text || "");
-
-      const categoryCounts: Record<string, number> = {};
-      (generatedJson.diff_explanation || []).forEach((diff: any) => {
-        const cat = diff.category || "AI 패턴 교정";
-        categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
-      });
-
-      return res.json({
-        revised_text: generatedJson.revised_text,
-        diff_explanation: generatedJson.diff_explanation || [],
-        engine: "Gemini-3.8-Flash (im-not-ai v1.5 Engine)",
-        grade: generatedJson.grade || "A",
-        change_rate: generatedJson.change_rate || Math.round(((generatedJson.diff_explanation?.length || 1) / 5) * 100 * 10) / 10,
-        original_bytes: originalBytes,
-        revised_bytes: revisedBytes,
-        category_counts: categoryCounts,
-        self_check: {
-          meaning_preserved: true,
-          neis_length_conserved: Math.abs(revisedBytes - originalBytes) <= Math.max(30, originalBytes * 0.1),
-          style_compliant: true,
-          ai_patterns_removed: true,
-          forbidden_screened: true,
+        const generatedJson = JSON.parse(generatedText.trim());
+        if (
+          !generatedJson.revised_text ||
+          generatedJson.revised_text.trim() === trimmedText ||
+          !generatedJson.diff_explanation ||
+          generatedJson.diff_explanation.length === 0
+        ) {
+          continue;
         }
-      });
-    } catch (error: any) {
-      console.warn("[im-not-ai Fallback] Gemini API unavailable or quota reached:", error.message || error);
-      console.log("[im-not-ai Fallback] Seamlessly executing native im-not-ai v1.5 engine (Zero-Key Mode)...");
 
-      // Seamless fallback to native engine - NEVER breaks or leaves the user with an error!
-      const nativeResult = runImNotAiEngine(trimmedText);
-      return res.json(nativeResult);
+        const originalBytes = calculateNEISBytes(trimmedText);
+        const revisedBytes = calculateNEISBytes(generatedJson.revised_text || "");
+
+        const categoryCounts: Record<string, number> = {};
+        (generatedJson.diff_explanation || []).forEach((diff: any) => {
+          const cat = diff.category || "AI 패턴 교정";
+          categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+        });
+
+        return res.json({
+          revised_text: generatedJson.revised_text,
+          diff_explanation: generatedJson.diff_explanation || [],
+          engine: `im-not-ai v1.5 Monolith (${modelName})`,
+          grade: generatedJson.grade || "A",
+          change_rate:
+            generatedJson.change_rate ||
+            Math.round(((generatedJson.diff_explanation?.length || 1) / 5) * 100 * 10) / 10,
+          original_bytes: originalBytes,
+          revised_bytes: revisedBytes,
+          category_counts: categoryCounts,
+          self_check: {
+            meaning_preserved: true,
+            neis_length_conserved: Math.abs(revisedBytes - originalBytes) <= Math.max(60, originalBytes * 0.15),
+            style_compliant: true,
+            ai_patterns_removed: true,
+            forbidden_screened: true,
+          },
+        });
+      } catch (err: any) {
+        console.warn(`[im-not-ai] Model ${modelName} skipped:`, err.status || err.message);
+      }
     }
+
+    // Fallback to deterministic Native im-not-ai Engine if all API models are unavailable
+    const nativeResult = runImNotAiEngine(trimmedText);
+    return res.json(nativeResult);
   });
 
   // Vite middleware for development

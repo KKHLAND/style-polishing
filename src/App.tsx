@@ -103,16 +103,23 @@ export default function App() {
 
       const data = await response.json();
       if (!response.ok) {
-        // Fallback locally if server returns an error
-        console.warn("Server returned error, using local im-not-ai engine fallback:", data.error);
         const fallbackResult = runImNotAiEngine(inputText);
         setResult(fallbackResult);
         showToast("Zero-Key 모드로 안전하게 교정 완료되었습니다.", "success");
         return;
       }
 
+      if (!data.diff_explanation || data.diff_explanation.length === 0 || data.revised_text === inputText.trim()) {
+        const localCheck = runImNotAiEngine(inputText);
+        if (localCheck.diff_explanation.length > 0) {
+          setResult(localCheck);
+          showToast(`총 ${localCheck.diff_explanation.length}건의 AI 문체 및 생기부 표현이 교정되었습니다.`, "success");
+          return;
+        }
+      }
+
       setResult(data);
-      showToast("생기부 교정 및 AI 티 정제가 완료되었습니다.", "success");
+      showToast(`총 ${data.diff_explanation?.length || 0}건의 생기부 교정 및 AI 티 정제가 완료되었습니다.`, "success");
     } catch (error: any) {
       console.warn("Network error, using client-side im-not-ai engine fallback:", error);
       // Client-side fallback guarantees 100% execution without API key or server issues
@@ -344,6 +351,32 @@ export default function App() {
                     </span>
                     <span className="text-[10px] font-bold text-slate-400 uppercase ml-1">/ 1500 Bytes</span>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
+                  <span className="text-[10px] font-bold text-slate-400">예시 불러오기:</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInputText(
+                        "수업 시간에 배운 미분 개념에 대한 깊이 있는 이해를 바탕으로 실생활 문제 해결에 적용하는 모습을 보임. 특히 교내 수학 탐구 활동에서 감염병 확산 모델을 주제로 선정하여 SIR 모델의 미분방정식을 분석하고 발표함. 이 과정에서 파이썬을 활용하여 시뮬레이션을 구현하였으며, 매개변수 변화에 따른 감염자 수 추이를 시각적으로 제시하여 급우들의 높은 호응을 이끌어냄. 또한 팀원들과 적극적으로 소통하며 협력적 문제 해결 능력을 발휘하였고, 수학적 모델링의 중요성을 깨닫고 진로 분야인 데이터 사이언스에 대한 탐구 의지를 다지는 계기가 됨. 전반적으로 학업 열정이 뛰어나고 자기주도적 학습 태도가 우수한 학생임."
+                      )
+                    }
+                    className="text-[10px] font-semibold px-2 py-1 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-colors"
+                  >
+                    AI 생성 세특 예시
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInputText(
+                        "나는 생명과학 시간에 유전자 가위 기술에 대해 매우 깊은 흥미를 가지고 탐구를 진행했다. 첫째, CRISPR 기술의 원리를 조사하였다. 둘째, 관련 논문을 읽고 윤리적 문제에 있어서 토론을 실시하였다. 결론적으로 이를 통해 생명공학에 대한 폭넓은 시야를 가질 수 있었고 앞으로의 성장이 기대된다."
+                      )
+                    }
+                    className="text-[10px] font-semibold px-2 py-1 rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors"
+                  >
+                    1인칭·번역투·금지어 예시
+                  </button>
                 </div>
 
                 <textarea
