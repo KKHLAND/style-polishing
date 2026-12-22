@@ -1,9 +1,9 @@
 /**
- * im-not-ai (Humanize KR) v1.5 Engine for School Life Records (학교생활기록부 / 생기부)
+ * im-not-ai (Humanize KR) v2.5.4 Engine for School Life Records (학교생활기록부 / 생기부)
  *
- * Based on the 10-category taxonomy (85+ sub-patterns) and 4 prime directives of
- * https://github.com/KKHLAND/im-not-ai:
- * 1. 의미 불변 (Fidelity): 사실, 활동, 수치, 고유명사, 도서명, 학술 약어 100% 보존
+ * Based on the 10-category taxonomy (86+ sub-patterns), 197-word lexical check, and prime directives of
+ * https://github.com/epoko77-ai/im-not-ai:
+ * 1. 의미 불변 & 내용 앵커 보존 (Fidelity & Content Anchors): 사실, 활동, 수치, 고유명사, 도서명, 학술 약어, 서법 강도 100% 보존
  * 2. 근거 기반 (Span-grounded): 탐지된 AI-tell 패턴에 수술적 윤문 및 상세 근거 제시
  * 3. 장르 유지 (Genre): 생기부 3인칭 교사 관찰자 시점, 간결 명사형 종결어미(~함, ~음, ~임, ~돋보임, ~보여줌)
  * 4. 분량 보존 (Strict Length Conservation): 원문의 글자 수와 NEIS 바이트 수를 100%~105% 수준으로 보존
@@ -108,7 +108,7 @@ export function runImNotAiEngine(inputText: string): HumanizeResult {
     return {
       revised_text: "",
       diff_explanation: [],
-      engine: "im-not-ai v1.5 Native Engine (Zero-Key Mode)",
+      engine: "im-not-ai v2.5.4 Native Engine (Zero-Key Mode)",
       grade: "A",
       change_rate: 0,
       original_bytes: 0,
@@ -680,6 +680,37 @@ export function runImNotAiEngine(inputText: string): HumanizeResult {
     return replaced;
   });
 
+  // A-21 (v2.5.4): "단순한 X를 넘어 Y" 범위 상승 패턴 완화 (내용 앵커 보존, C-8 대구 회피)
+  text = text.replace(/단순한\s+([가-힣A-Za-z0-9]+)(을|를)\s*넘어(서)?\s+/g, (match, noun) => {
+    const replaced = `${noun}에서 나아가 `;
+    recordDiff(match, replaced, "AI 특유의 '단순한 X를 넘어 Y' 범위 상승 번역투를 자연스러운 전개 표현으로 전환 (A-21)", "A. 번역투", "S2");
+    return replaced;
+  });
+
+  // A-24 (v2.5.4): "더 이상 ~ 않다/아니다" 번역투 환원
+  text = text.replace(/더\s*이상\s+([^.?!]{1,35}(?:않|없|아니|못))/g, (match, rest) => {
+    const replaced = `이제 ${rest}`;
+    recordDiff(match, replaced, "영어 'no longer' 직역('더 이상 ~ 않다')을 자연스러운 한국어('이제')로 환원 (A-24)", "A. 번역투", "S2");
+    return replaced;
+  });
+
+  // C-11 (v2.5.4): 연결어미(-고/-며/-지만/-면서/-아서/-어서) 직후 쉼표 과밀(1,000자당 4개 이상) 시에만 절반가량 정리 (문턱 미만은 필자 호흡 보존)
+  const c11Pattern = /([가-힣]+(?:고|며|지만|면서|아서|어서)),\s+/g;
+  const c11Matches = text.match(c11Pattern);
+  const c11Threshold = Math.max(3, Math.ceil((text.length / 1000) * 4));
+  if (c11Matches && c11Matches.length >= c11Threshold) {
+    let c11Index = 0;
+    text = text.replace(c11Pattern, (match, clause) => {
+      c11Index += 1;
+      if (c11Index % 2 === 1) {
+        const replaced = `${clause} `;
+        recordDiff(match, replaced, "연결어미 직후 쉼표 과밀(1,000자당 4개 이상)로 인한 AI 호흡 패턴 완화 (C-11)", "C. 구조적 패턴", "S1");
+        return replaced;
+      }
+      return match;
+    });
+  }
+
   // ============================================================================
   // STEP 6. B 카테고리: 불필요한 외래어·번역 어휘 순화 (학술 약어는 보존)
   // ============================================================================
@@ -1160,7 +1191,7 @@ export function runImNotAiEngine(inputText: string): HumanizeResult {
   return {
     revised_text: text,
     diff_explanation: diffs,
-    engine: "im-not-ai v1.5 Native Engine (Zero-Key Mode)",
+    engine: "im-not-ai v2.5.4 Native Engine (Zero-Key Mode)",
     grade,
     change_rate: changeRate,
     original_bytes: originalBytes,
