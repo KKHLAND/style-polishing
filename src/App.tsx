@@ -84,7 +84,7 @@ export default function App() {
       try {
         const localResult = runImNotAiEngine(inputText);
         setResult(localResult);
-        showToast("im-not-ai v1.5 네이티브 엔진으로 정밀 교정되었습니다.", "success");
+        showToast("im-not-ai v2.5.4 네이티브 엔진으로 정밀 교정되었습니다.", "success");
       } catch (err: any) {
         showToast(err.message || "교정 중 오류가 발생했습니다.", "error");
       } finally {
@@ -254,7 +254,7 @@ export default function App() {
                 EduFilter
               </span>
               <span className="ml-2 text-[10px] md:text-xs font-semibold px-2 py-0.5 rounded-full bg-white/20 text-white backdrop-blur-sm border border-white/20">
-                im-not-ai v1.5 엔진 탑재
+                im-not-ai v2.5.4 엔진 탑재
               </span>
             </div>
           </div>
@@ -460,7 +460,7 @@ export default function App() {
                     Humanizing School Life Record...
                   </h3>
                   <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-2">
-                    im-not-ai v1.5 분류 체계 기반 스팬 탐지 및 수술적 윤문 중
+                    im-not-ai v2.5.4 분류 체계 기반 스팬 탐지 및 수술적 윤문 중
                   </p>
                 </div>
               )}
@@ -569,7 +569,7 @@ export default function App() {
                         </p>
                       </div>
                       <div className="mt-4 pt-3 border-t border-indigo-100 flex justify-between items-center text-[10px] text-slate-400 font-sans">
-                        <span>im-not-ai v1.5 School Life Record Specification Compliant</span>
+                        <span>im-not-ai v2.5.4 School Life Record Specification Compliant</span>
                         <span className="font-mono text-emerald-600 font-bold">100% Fidelity</span>
                       </div>
                     </div>
@@ -773,7 +773,7 @@ export default function App() {
                         총 {batchData.length}명 일괄 교정 시작
                       </button>
                       <p className="text-xs text-slate-400 font-sans">
-                        im-not-ai v1.5 엔진으로 안전하고 끊김 없이 일괄 처리됩니다.
+                        im-not-ai v2.5.4 엔진으로 안전하고 끊김 없이 일괄 처리됩니다.
                       </p>
                     </div>
                   )}
@@ -832,7 +832,7 @@ export default function App() {
       {/* Footer */}
       <footer className="h-9 md:h-10 border border-slate-200 bg-white rounded-xl shadow-sm flex items-center px-4 md:px-7 justify-between shrink-0">
         <div className="text-[8px] md:text-[9px] font-bold uppercase tracking-widest text-slate-400">
-          EduFilter • im-not-ai v1.5 Engine • School Life Record Humanizer • Zero-Key Mode
+          EduFilter • im-not-ai v2.5.4 Engine • School Life Record Humanizer • Zero-Key Mode
         </div>
         <div className="flex items-center gap-2 md:gap-4">
           <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
